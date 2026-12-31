@@ -19,6 +19,17 @@ Bài đi theo thứ tự **Thật → Hình → Số**: đồ vật trước, r�
 - Chơi xong 5 lượt được 1 bông hoa cho "Vườn của bé".
 - Phụ huynh: giữ ⚙️ 1 giây để đổi tên, giọng đọc, cấp độ, xem mẹo chơi cùng con.
 
+## Giọng đọc
+Mọi câu app nói được thu sẵn **một lần** bằng Gemini TTS (giọng Kore, cô giáo miền Nam) → `audio/vi/<hash>.mp3` + `audio/vi/index.json`.
+App ghép các câu khi phát (Web Audio), chạy offline; câu nào chưa có file thì đọc bằng giọng iPad.
+
+Thêm/sửa câu nói trong `app.js` → thêm template vào `corpus()` trong `tools/gen_voice.py` rồi chạy:
+```
+python3 tools/gen_voice.py --dry   # đếm câu còn thiếu
+JOBS=16 python3 -u tools/gen_voice.py
+```
+Chỉ câu mới mới tốn tiền (~$0.0003/câu). Key đọc từ `~/Documents/key/.env` (`gemini_test_key`), không nằm trong repo.
+
 ## Chạy thử
 ```
 python3 -m http.server 8795

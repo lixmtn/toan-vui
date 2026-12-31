@@ -1,7 +1,7 @@
 'use strict';
 /* Toán Vui — tách số, cộng, trừ trong phạm vi 10 cho bé 2.5–5 tuổi.
    Đi theo Thật → Hình → Số: đồ vật trước, chấm tròn sau, ký hiệu cuối cùng.
-   Vanilla JS, offline, giọng đọc = speechSynthesis tiếng Việt của iPad. */
+   Vanilla JS, offline, giọng đọc = file thu sẵn (audio/vi), dự phòng speechSynthesis của iPad. */
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -40,8 +40,46 @@ function loadVoice() {
   viVoice = viVoices.find(v => v.voiceURI === S.voice) || viVoices[0] || null;
 }
 if ('speechSynthesis' in window) { loadVoice(); speechSynthesis.onvoiceschanged = loadVoice; }
+
+/* giọng thu sẵn (Gemini TTS, tools/gen_voice.py): mỗi câu = audio/vi/<hash>.mp3.
+   Có đủ file cho mọi câu thì phát bằng Web Audio, thiếu câu nào thì dùng giọng iPad. */
+const splitSentences = t => t.replace(/([.!?])\s+/g, '$1\n').split('\n').map(s => s.trim()).filter(Boolean); // không dùng lookbehind: Safari cũ lỗi cú pháp
+const vkey = s => s.trim().toLowerCase().replace(/\s+/g, ' ');
+function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; } return h.toString(16).padStart(8, '0'); }
+let clipIndex = {}, clipBufs = new Map(), playing = [], sayId = 0;
+fetch('audio/vi/index.json').then(r => r.ok ? r.json() : {}).then(j => { clipIndex = j; }).catch(() => {});
+function audioCtx() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch {} return actx; }
+['pointerdown', 'touchend'].forEach(ev => document.addEventListener(ev, audioCtx, { passive: true }));
+function clip(h) {
+  if (!clipBufs.has(h)) clipBufs.set(h, fetch(`audio/vi/${h}.mp3`).then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); })
+    .then(b => new Promise((ok, no) => audioCtx().decodeAudioData(b, ok, no))).catch(e => { clipBufs.delete(h); throw e; }));
+  return clipBufs.get(h);
+}
+function stopSay() {
+  sayId++; playing.forEach(s => { try { s.stop(); } catch {} }); playing = [];
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+}
 function say(text, rate) {
-  if (!('speechSynthesis' in window) || !text) return;
+  if (!text) return;
+  stopSay();
+  const hs = splitSentences(text).map(s => fnv(vkey(s)));
+  if (audioCtx() && hs.every(h => clipIndex[h])) {
+    const id = sayId;
+    Promise.all(hs.map(clip)).then(bufs => {
+      if (id !== sayId) return;
+      const pr = S.rate * (!rate && small() ? 0.94 : 1);
+      let t = actx.currentTime + 0.02;
+      bufs.forEach(b => {
+        const s = actx.createBufferSource(); s.buffer = b; s.playbackRate.value = pr; s.connect(actx.destination);
+        s.start(t); t += b.duration / pr + 0.12; playing.push(s);
+      });
+    }).catch(() => { if (id === sayId) ttsSay(text, rate); });
+    return;
+  }
+  ttsSay(text, rate);
+}
+function ttsSay(text, rate) {
+  if (!('speechSynthesis' in window)) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   if (viVoice) u.voice = viVoice;
@@ -256,7 +294,7 @@ function bondHTML(w, a, b, cls = '') {
 let pendingReload = false;
 function screen(html, { cls = '' } = {}) {
   clearTimers();
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  stopSay();
   fx.querySelectorAll('.overlay').forEach(o => o.remove());
   document.body.className = (S.kid ? 'kid-' + S.kid : 'picker') + ' ' + cls;
   app.innerHTML = html;
@@ -807,7 +845,7 @@ function renderParent() {
         <select id="voiceSel"></select> <button class="btn" id="testVoice">🔊 Thử</button>
         <p class="note" id="voiceName"></p>
         <div class="seg" id="rate">${[[0.8, 'Chậm'], [1, 'Vừa'], [1.15, 'Nhanh']].map(([v, l]) => `<button data-v="${v}" class="${S.rate === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-        <p class="note">Nếu giọng đọc nghe lạ: iPad → Cài đặt → Trợ năng → Nội dung được đọc → Giọng nói → Tiếng Việt → tải "Linh (Nâng cao)".</p>
+        <p class="note">Giọng cô giáo thu sẵn dùng cho mọi câu trong app. Giọng iPad ở trên chỉ dùng dự phòng khi câu nào chưa thu. Nếu giọng iPad nghe lạ: iPad → Cài đặt → Trợ năng → Nội dung được đọc → Giọng nói → Tiếng Việt → tải "Linh (Nâng cao)".</p>
       </section>
       <section class="tips"><h3>💡 Chơi cùng con ngoài đời (5–10 phút/ngày)</h3>
         <ul>
